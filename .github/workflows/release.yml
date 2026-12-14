@@ -1,0 +1,44 @@
+name: Build release zip
+
+# When you publish a release on GitHub, this attaches soc-hub.zip and a checksum file.
+# Name the tag after the plugin version, for example v1.0.0.
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      - name: Check the tag matches the plugin version
+        env:
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          header=$(grep -m1 -E '^\s*\*\s*Version:' soc-hub.php | sed -E 's/.*Version:\s*//; s/\s+$//')
+          tag="${TAG#v}"
+          echo "Plugin header says: $header. Release tag says: $tag."
+          if [ "$header" != "$tag" ]; then
+            echo "::error::The release tag ($TAG) does not match the Version in soc-hub.php ($header). Fix one of them and publish the release again."
+            exit 1
+          fi
+
+      - name: Build the zip with a clean folder name
+        run: |
+          mkdir -p /tmp/build/soc-hub
+          tar --exclude=./.git --exclude=./.github --exclude=./.gitignore --exclude=./.gitattributes -cf - . | tar -xf - -C /tmp/build/soc-hub
+          (cd /tmp/build && zip -qr "$GITHUB_WORKSPACE/soc-hub.zip" soc-hub)
+          sha256sum soc-hub.zip > soc-hub.zip.sha256
+          unzip -l soc-hub.zip | head -20
+
+      - name: Attach the files to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" soc-hub.zip soc-hub.zip.sha256 --clobber
